@@ -1,0 +1,467 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVE HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidInviteHash(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidDateKey(dateKey) {
+      return dateKey is string && dateKey.size() == 10 && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidPrivacyLevel(level) {
+      return level is string && level in ['FULL_TASK', 'SUBJECT_ONLY', 'HIDDEN'];
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isDeskMember(deskId) {
+      return exists(/databases/$(database)/documents/desks/$(deskId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/desks/$(deskId)).data.memberUids;
+    }
+
+    function isDeskMemberAfter(deskId) {
+      return existsAfter(/databases/$(database)/documents/desks/$(deskId)) &&
+             request.auth.uid in getAfter(/databases/$(database)/documents/desks/$(deskId)).data.memberUids;
+    }
+
+    // --- VALIDATION BLUEPRINTS (ANTI-UPDATE-GAP) ---
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+               'userId', 'displayName', 'avatarPreset', 'dailyGoalMinutes', 'subjects',
+               'privacyLevel', 'reminderEnabled', 'reminderHour', 'reminderMinute',
+               'onboardingCompleted', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'displayName', 'avatarPreset', 'avatarLocalUri', 'dailyGoalMinutes',
+               'subjects', 'privacyLevel', 'reminderEnabled', 'reminderHour', 'reminderMinute',
+               'deskId', 'onboardingCompleted', 'boundPhone', 'boundEmail', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.userId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 30 &&
+             data.avatarPreset is string && data.avatarPreset.size() >= 1 && data.avatarPreset.size() <= 32 &&
+             (!('avatarLocalUri' in data) || data.avatarLocalUri == null || (data.avatarLocalUri is string && data.avatarLocalUri.size() <= 500)) &&
+             data.dailyGoalMinutes is int && data.dailyGoalMinutes >= 10 && data.dailyGoalMinutes <= 720 &&
+             data.subjects is list && data.subjects.size() <= 12 &&
+             (data.subjects.size() == 0 || (data.subjects[0] is string && data.subjects[0].size() <= 30)) &&
+             isValidPrivacyLevel(data.privacyLevel) &&
+             data.reminderEnabled is bool &&
+             data.reminderHour is int && data.reminderHour >= 0 && data.reminderHour <= 23 &&
+             data.reminderMinute is int && data.reminderMinute >= 0 && data.reminderMinute <= 59 &&
+             (!('deskId' in data) || data.deskId == null || isValidId(data.deskId)) &&
+             data.onboardingCompleted is bool &&
+             (!('boundPhone' in data) || data.boundPhone == null || (data.boundPhone is string && data.boundPhone.size() <= 32)) &&
+             (!('boundEmail' in data) || data.boundEmail == null || (data.boundEmail is string && data.boundEmail.size() <= 120)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudyTask(data) {
+      return data.keys().hasAll([
+               'userId', 'title', 'subject', 'dateKey', 'estimatedMinutes',
+               'completed', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'title', 'subject', 'dateKey', 'estimatedMinutes',
+               'completed', 'completedAtEpochMs', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.userId) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 30 &&
+             isValidDateKey(data.dateKey) &&
+             data.estimatedMinutes is int && data.estimatedMinutes >= 5 && data.estimatedMinutes <= 360 &&
+             data.completed is bool &&
+             (!('completedAtEpochMs' in data) || data.completedAtEpochMs == null || (data.completedAtEpochMs is int && data.completedAtEpochMs >= 0)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudySession(data) {
+      return data.keys().hasAll([
+               'userId', 'mode', 'subject', 'dateKey', 'startedAtEpochMs', 'endedAtEpochMs',
+               'durationSeconds', 'durationMinutes', 'completedRounds', 'status',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'mode', 'taskId', 'taskTitle', 'subject', 'dateKey',
+               'startedAtEpochMs', 'endedAtEpochMs', 'durationSeconds', 'durationMinutes',
+               'completedRounds', 'status', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.userId) &&
+             data.mode is string && data.mode in ['POMODORO', 'STOPWATCH'] &&
+             (!('taskId' in data) || data.taskId == null || isValidId(data.taskId)) &&
+             (!('taskTitle' in data) || data.taskTitle == null || (data.taskTitle is string && data.taskTitle.size() <= 100)) &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 30 &&
+             isValidDateKey(data.dateKey) &&
+             data.startedAtEpochMs is int && data.startedAtEpochMs > 0 &&
+             data.endedAtEpochMs is int && data.endedAtEpochMs >= data.startedAtEpochMs &&
+             data.durationSeconds is int && data.durationSeconds >= 1 && data.durationSeconds <= 86400 &&
+             data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 1440 &&
+             data.completedRounds is int && data.completedRounds >= 0 && data.completedRounds <= 20 &&
+             data.status is string && data.status in ['COMPLETED', 'ABANDONED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDesk(data) {
+      return data.keys().hasAll([
+               'ownerUid', 'memberUids', 'totalSharedMinutes', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'ownerUid', 'memberUids', 'activeInviteHash', 'inviteExpiresAtMillis',
+               'totalSharedMinutes', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.ownerUid) &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 2 &&
+             data.memberUids[0] is string &&
+             (data.memberUids.size() < 2 || data.memberUids[1] is string) &&
+             (!('activeInviteHash' in data) || data.activeInviteHash == null || isValidInviteHash(data.activeInviteHash)) &&
+             (!('inviteExpiresAtMillis' in data) || data.inviteExpiresAtMillis == null || (data.inviteExpiresAtMillis is int && data.inviteExpiresAtMillis >= 0)) &&
+             data.totalSharedMinutes is int && data.totalSharedMinutes >= 0 && data.totalSharedMinutes <= 10000000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDeskMember(data) {
+      return data.keys().hasAll([
+               'userId', 'deskId', 'displayName', 'avatarPreset', 'status',
+               'currentActivityLabel', 'privacyLevel', 'todayMinutes', 'dailyGoalMinutes',
+               'todayDateKey', 'streakDays', 'totalFocusMinutes', 'lastPokedAtEpochMs',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'deskId', 'displayName', 'avatarPreset', 'status',
+               'currentActivityLabel', 'privacyLevel', 'todayMinutes', 'dailyGoalMinutes',
+               'todayDateKey', 'streakDays', 'totalFocusMinutes', 'lastPokedAtEpochMs',
+               'lastPokedByUid', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.userId) &&
+             isValidId(data.deskId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 30 &&
+             data.avatarPreset is string && data.avatarPreset.size() >= 1 && data.avatarPreset.size() <= 32 &&
+             data.status is string && data.status in ['IDLE', 'FOCUSING', 'BREAK', 'GOAL_REACHED'] &&
+             data.currentActivityLabel is string && data.currentActivityLabel.size() <= 100 &&
+             isValidPrivacyLevel(data.privacyLevel) &&
+             data.todayMinutes is int && data.todayMinutes >= 0 && data.todayMinutes <= 1440 &&
+             data.dailyGoalMinutes is int && data.dailyGoalMinutes >= 10 && data.dailyGoalMinutes <= 720 &&
+             isValidDateKey(data.todayDateKey) &&
+             data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000 &&
+             data.totalFocusMinutes is int && data.totalFocusMinutes >= 0 && data.totalFocusMinutes <= 10000000 &&
+             data.lastPokedAtEpochMs is int && data.lastPokedAtEpochMs >= 0 &&
+             (!('lastPokedByUid' in data) || data.lastPokedByUid == null || isValidId(data.lastPokedByUid)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDeskActivity(data) {
+      return data.keys().hasAll([
+               'deskId', 'actorUid', 'actorName', 'actorAvatarPreset', 'memberUids',
+               'type', 'displayText', 'dateKey', 'reactions', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'deskId', 'actorUid', 'actorName', 'actorAvatarPreset', 'memberUids',
+               'type', 'displayText', 'dateKey', 'reactions', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.deskId) &&
+             isValidId(data.actorUid) &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 30 &&
+             data.actorAvatarPreset is string && data.actorAvatarPreset.size() >= 1 && data.actorAvatarPreset.size() <= 32 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 2 &&
+             data.memberUids[0] is string &&
+             data.type is string && data.type in ['CHECK_IN', 'FOCUS_COMPLETE', 'POKE', 'GOAL_REACHED', 'JOINED'] &&
+             data.displayText is string && data.displayText.size() >= 1 && data.displayText.size() <= 140 &&
+             isValidDateKey(data.dateKey) &&
+             data.reactions is list && data.reactions.size() <= 8 &&
+             (data.reactions.size() == 0 || (data.reactions[0] is string && data.reactions[0].size() <= 64)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDeskInvite(data) {
+      return data.keys().hasAll([
+               'deskId', 'creatorUid', 'expiresAtMillis', 'active', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'deskId', 'creatorUid', 'expiresAtMillis', 'active', 'usedByUid', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.deskId) &&
+             isValidId(data.creatorUid) &&
+             data.expiresAtMillis is int && data.expiresAtMillis > 0 &&
+             data.active is bool &&
+             (!('usedByUid' in data) || data.usedByUid == null || isValidId(data.usedByUid)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- 1. OWNER-ONLY USER PROFILES & PRIVATE SUBCOLLECTIONS ---
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid;
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'avatarPreset', 'avatarLocalUri', 'dailyGoalMinutes',
+                         'subjects', 'privacyLevel', 'reminderEnabled', 'reminderHour',
+                         'reminderMinute', 'deskId', 'onboardingCompleted',
+                         'boundPhone', 'boundEmail', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Private tasks: strictly owner-only so hidden task titles can never leak
+      match /tasks/{taskId} {
+        allow get: if isOwner(userId) && isValidId(taskId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(taskId) &&
+                         isValidStudyTask(incoming()) &&
+                         incoming().userId == request.auth.uid;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(taskId) &&
+                         isValidStudyTask(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'subject', 'dateKey', 'estimatedMinutes',
+                           'completed', 'completedAtEpochMs', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(taskId);
+      }
+
+      // Private focus session logs: owner-only, immutable once recorded
+      match /sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidStudySession(incoming()) &&
+                         incoming().userId == request.auth.uid;
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+      }
+    }
+
+    // --- 2. SHARED DUAL-PERSON DESKS ---
+
+    match /desks/{deskId} {
+      allow get: if isSignedIn() && isValidId(deskId) && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(deskId) &&
+                       isValidDesk(incoming()) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().memberUids[0] == request.auth.uid &&
+                       incoming().totalSharedMinutes == 0;
+
+      allow update: if isSignedIn() &&
+                       isValidId(deskId) &&
+                       isValidDesk(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Member rotates/sets invite hash and expiry
+                         (
+                           request.auth.uid in existing().memberUids &&
+                           incoming().memberUids == existing().memberUids &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['activeInviteHash', 'inviteExpiresAtMillis', 'updatedAt'])
+                         ) ||
+                         // Action 2: Member adds completed focus minutes to shared total
+                         (
+                           request.auth.uid in existing().memberUids &&
+                           incoming().memberUids == existing().memberUids &&
+                           incoming().totalSharedMinutes >= existing().totalSharedMinutes &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['totalSharedMinutes', 'updatedAt'])
+                         ) ||
+                         // Action 3: Second user joins an open 1-person Desk using a valid active invite
+                         (
+                           existing().memberUids.size() == 1 &&
+                           !(request.auth.uid in existing().memberUids) &&
+                           incoming().memberUids.size() == 2 &&
+                           incoming().memberUids[0] == existing().memberUids[0] &&
+                           incoming().memberUids[1] == request.auth.uid &&
+                           ('activeInviteHash' in existing()) &&
+                           existing().activeInviteHash is string &&
+                           isValidInviteHash(existing().activeInviteHash) &&
+                           exists(/databases/$(database)/documents/desk_invites/$(existing().activeInviteHash)) &&
+                           get(/databases/$(database)/documents/desk_invites/$(existing().activeInviteHash)).data.active == true &&
+                           get(/databases/$(database)/documents/desk_invites/$(existing().activeInviteHash)).data.deskId == deskId &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+                         ) ||
+                         // Action 4: Member leaves/unpairs from a 2-person Desk
+                         (
+                           request.auth.uid in existing().memberUids &&
+                           existing().memberUids.size() == 2 &&
+                           incoming().memberUids.size() == 1 &&
+                           !(request.auth.uid in incoming().memberUids) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+                         )
+                       );
+
+      // Last remaining member can delete an empty/solo Desk when unpairing
+      allow delete: if isSignedIn() &&
+                       isValidId(deskId) &&
+                       request.auth.uid in existing().memberUids &&
+                       existing().memberUids.size() == 1;
+
+      // Sanitized real-time partner status cards (Parent Gate enforced on get/update)
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(deskId) && isValidId(memberUid) && isDeskMember(deskId);
+        allow list: if false;
+
+        allow create: if isSignedIn() &&
+                         isValidId(deskId) &&
+                         isValidId(memberUid) &&
+                         request.auth.uid == memberUid &&
+                         isValidDeskMember(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().deskId == deskId &&
+                         isDeskMemberAfter(deskId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(deskId) &&
+                         isValidId(memberUid) &&
+                         isValidDeskMember(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().deskId == existing().deskId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isDeskMember(deskId) && (
+                           // Action 1: Member updates own sanitized study status & daily progress
+                           (
+                             request.auth.uid == memberUid &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'displayName', 'avatarPreset', 'status', 'currentActivityLabel',
+                               'privacyLevel', 'todayMinutes', 'dailyGoalMinutes', 'todayDateKey',
+                               'streakDays', 'totalFocusMinutes', 'updatedAt'
+                             ])
+                           ) ||
+                           // Action 2: Partner sends a gentle poke
+                           (
+                             request.auth.uid != memberUid &&
+                             incoming().lastPokedByUid == request.auth.uid &&
+                             incoming().lastPokedAtEpochMs >= existing().lastPokedAtEpochMs &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'lastPokedAtEpochMs', 'lastPokedByUid', 'updatedAt'
+                             ])
+                           )
+                         );
+
+        allow delete: if isSignedIn() && isValidId(deskId) && isValidId(memberUid) && request.auth.uid == memberUid;
+      }
+
+      // Sanitized Desk activity feed & reactions
+      match /activities/{activityId} {
+        allow get: if isSignedIn() && isValidId(deskId) && isValidId(activityId) &&
+                      request.auth.uid in existing().memberUids && isDeskMember(deskId);
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(deskId) &&
+                         isValidId(activityId) &&
+                         isValidDeskActivity(incoming()) &&
+                         incoming().deskId == deskId &&
+                         incoming().actorUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         isDeskMemberAfter(deskId);
+
+        allow update: if isSignedIn() &&
+                         isValidId(deskId) &&
+                         isValidId(activityId) &&
+                         isValidDeskActivity(incoming()) &&
+                         incoming().deskId == existing().deskId &&
+                         incoming().actorUid == existing().actorUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         request.auth.uid in existing().memberUids &&
+                         isDeskMember(deskId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(deskId) && isValidId(activityId) && existing().actorUid == request.auth.uid;
+      }
+    }
+
+    // --- 3. HASHED DESK INVITES (NO PLAINTEXT CODES, NON-ENUMERABLE) ---
+
+    match /desk_invites/{codeHash} {
+      allow get: if isSignedIn() && isValidInviteHash(codeHash);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidInviteHash(codeHash) &&
+                       isValidDeskInvite(incoming()) &&
+                       incoming().creatorUid == request.auth.uid &&
+                       incoming().active == true &&
+                       isDeskMemberAfter(incoming().deskId);
+
+      allow update: if isSignedIn() &&
+                       isValidInviteHash(codeHash) &&
+                       isValidDeskInvite(incoming()) &&
+                       incoming().deskId == existing().deskId &&
+                       incoming().creatorUid == existing().creatorUid &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Creator revokes an active invite when refreshing
+                         (
+                           existing().creatorUid == request.auth.uid &&
+                           incoming().active == false &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt'])
+                         ) ||
+                         // Action 2: Joiner consumes active invite atomically while joining Desk
+                         (
+                           existing().active == true &&
+                           existing().creatorUid != request.auth.uid &&
+                           incoming().active == false &&
+                           incoming().usedByUid == request.auth.uid &&
+                           isDeskMemberAfter(existing().deskId) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['active', 'usedByUid', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidInviteHash(codeHash) && existing().creatorUid == request.auth.uid;
+    }
+  }
+}

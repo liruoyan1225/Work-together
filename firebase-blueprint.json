@@ -1,0 +1,506 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile, study goals, subjects, privacy tier, reminders, and optional bound contact info. Strictly owner-only.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User nickname shown in profile and Desk."
+        },
+        "avatarPreset": {
+          "type": "string",
+          "description": "Selected minimalist avatar preset ID."
+        },
+        "avatarLocalUri": {
+          "type": "string",
+          "description": "Optional local photo URI chosen via Android Photo Picker."
+        },
+        "dailyGoalMinutes": {
+          "type": "integer",
+          "description": "Daily study goal in minutes (10..720)."
+        },
+        "subjects": {
+          "type": "array",
+          "description": "List of user study subject labels (max 12)."
+        },
+        "privacyLevel": {
+          "type": "string",
+          "enum": ["FULL_TASK", "SUBJECT_ONLY", "HIDDEN"],
+          "description": "Partner visibility level for active tasks and activity feed."
+        },
+        "reminderEnabled": {
+          "type": "boolean",
+          "description": "Whether daily study reminder preference is enabled."
+        },
+        "reminderHour": {
+          "type": "integer",
+          "description": "Reminder hour (0..23)."
+        },
+        "reminderMinute": {
+          "type": "integer",
+          "description": "Reminder minute (0..59)."
+        },
+        "deskId": {
+          "type": "string",
+          "description": "Optional ID of the currently joined dual-person Desk."
+        },
+        "onboardingCompleted": {
+          "type": "boolean",
+          "description": "Whether initial onboarding has been completed."
+        },
+        "boundPhone": {
+          "type": "string",
+          "description": "Optional private bound phone number (owner-only PII)."
+        },
+        "boundEmail": {
+          "type": "string",
+          "description": "Optional private bound email address (owner-only PII)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on update."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "avatarPreset",
+        "dailyGoalMinutes",
+        "subjects",
+        "privacyLevel",
+        "reminderEnabled",
+        "reminderHour",
+        "reminderMinute",
+        "onboardingCompleted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyTask": {
+      "title": "StudyTask",
+      "description": "Private daily study task stored strictly under the owner's user subtree so hidden titles can never leak to partners.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Private task title (1..100 chars)."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Subject category label (1..30 chars)."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Local calendar date in YYYY-MM-DD format."
+        },
+        "estimatedMinutes": {
+          "type": "integer",
+          "description": "Planned study minutes for the task (5..360)."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Check-in completion status."
+        },
+        "completedAtEpochMs": {
+          "type": "integer",
+          "description": "Optional epoch milliseconds when checked off."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "subject",
+        "dateKey",
+        "estimatedMinutes",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudySession": {
+      "title": "StudySession",
+      "description": "Immutable completed or abandoned focus session record computed from timestamps.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["POMODORO", "STOPWATCH"],
+          "description": "Timer mode used for the session."
+        },
+        "taskId": {
+          "type": "string",
+          "description": "Optional linked task document ID."
+        },
+        "taskTitle": {
+          "type": "string",
+          "description": "Optional private task title snapshot."
+        },
+        "subject": {
+          "type": "string",
+          "description": "Subject studied during the session."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Local date key YYYY-MM-DD for daily/weekly stats and streaks."
+        },
+        "startedAtEpochMs": {
+          "type": "integer",
+          "description": "UTC epoch ms when focus started."
+        },
+        "endedAtEpochMs": {
+          "type": "integer",
+          "description": "UTC epoch ms when focus ended."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Verified elapsed focus duration in seconds."
+        },
+        "durationMinutes": {
+          "type": "integer",
+          "description": "Rounded focus duration in minutes."
+        },
+        "completedRounds": {
+          "type": "integer",
+          "description": "Completed Pomodoro rounds (0 for stopwatch)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["COMPLETED", "ABANDONED"],
+          "description": "Terminal session outcome."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "mode",
+        "subject",
+        "dateKey",
+        "startedAtEpochMs",
+        "endedAtEpochMs",
+        "durationSeconds",
+        "durationMinutes",
+        "completedRounds",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Desk": {
+      "title": "Desk",
+      "description": "Shared dual-person study desk holding at most 2 members, active invite hash metadata, and combined focus minutes.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Original Desk creator UID."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "List of active Desk member UIDs (strictly 1..2)."
+        },
+        "activeInviteHash": {
+          "type": "string",
+          "description": "Optional SHA-256 hex hash of the current invite code."
+        },
+        "inviteExpiresAtMillis": {
+          "type": "integer",
+          "description": "Optional expiration epoch ms for active invite."
+        },
+        "totalSharedMinutes": {
+          "type": "integer",
+          "description": "Combined focus minutes accumulated on this Desk."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "memberUids",
+        "totalSharedMinutes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DeskMember": {
+      "title": "DeskMember",
+      "description": "Privacy-sanitized real-time partner status card inside a Desk. Never stores hidden task titles or PII.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Member UID matching document ID."
+        },
+        "deskId": {
+          "type": "string",
+          "description": "Parent Desk document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public nickname inside the Desk."
+        },
+        "avatarPreset": {
+          "type": "string",
+          "description": "Avatar preset ID."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["IDLE", "FOCUSING", "BREAK", "GOAL_REACHED"],
+          "description": "Current real-time study status."
+        },
+        "currentActivityLabel": {
+          "type": "string",
+          "description": "Pre-sanitized activity text obeying the member's PrivacyLevel."
+        },
+        "privacyLevel": {
+          "type": "string",
+          "enum": ["FULL_TASK", "SUBJECT_ONLY", "HIDDEN"],
+          "description": "Member's current privacy tier."
+        },
+        "todayMinutes": {
+          "type": "integer",
+          "description": "Member's focused minutes today."
+        },
+        "dailyGoalMinutes": {
+          "type": "integer",
+          "description": "Member's daily goal in minutes."
+        },
+        "todayDateKey": {
+          "type": "string",
+          "description": "Member's current local date key YYYY-MM-DD."
+        },
+        "streakDays": {
+          "type": "integer",
+          "description": "Member's consecutive check-in streak in days."
+        },
+        "totalFocusMinutes": {
+          "type": "integer",
+          "description": "Member's total focus minutes."
+        },
+        "lastPokedAtEpochMs": {
+          "type": "integer",
+          "description": "Timestamp of last gentle poke received."
+        },
+        "lastPokedByUid": {
+          "type": "string",
+          "description": "Optional UID of partner who sent the last poke."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "deskId",
+        "displayName",
+        "avatarPreset",
+        "status",
+        "currentActivityLabel",
+        "privacyLevel",
+        "todayMinutes",
+        "dailyGoalMinutes",
+        "todayDateKey",
+        "streakDays",
+        "totalFocusMinutes",
+        "lastPokedAtEpochMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DeskActivity": {
+      "title": "DeskActivity",
+      "description": "Sanitized real-time Desk activity entry supporting reactions without leaking hidden task titles.",
+      "type": "object",
+      "properties": {
+        "deskId": {
+          "type": "string",
+          "description": "Parent Desk document ID."
+        },
+        "actorUid": {
+          "type": "string",
+          "description": "UID of the member who triggered this activity."
+        },
+        "actorName": {
+          "type": "string",
+          "description": "Display name of the actor."
+        },
+        "actorAvatarPreset": {
+          "type": "string",
+          "description": "Avatar preset ID of the actor."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Denormalized Desk member UIDs (max 2) for secure list queries."
+        },
+        "type": {
+          "type": "string",
+          "enum": ["CHECK_IN", "FOCUS_COMPLETE", "POKE", "GOAL_REACHED", "JOINED"],
+          "description": "Activity event type."
+        },
+        "displayText": {
+          "type": "string",
+          "description": "Pre-sanitized activity summary text."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Local date key YYYY-MM-DD."
+        },
+        "reactions": {
+          "type": "array",
+          "description": "Bounded list of 'uid:emoji' reaction strings (max 8)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "deskId",
+        "actorUid",
+        "actorName",
+        "actorAvatarPreset",
+        "memberUids",
+        "type",
+        "displayText",
+        "dateKey",
+        "reactions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DeskInvite": {
+      "title": "DeskInvite",
+      "description": "Invite lookup document keyed strictly by SHA-256 hex hash of the raw invite code. Plaintext invite codes are never stored.",
+      "type": "object",
+      "properties": {
+        "deskId": {
+          "type": "string",
+          "description": "Target Desk document ID."
+        },
+        "creatorUid": {
+          "type": "string",
+          "description": "UID of the member who generated this invite."
+        },
+        "expiresAtMillis": {
+          "type": "integer",
+          "description": "UTC epoch ms when invite expires."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the invite is currently usable."
+        },
+        "usedByUid": {
+          "type": "string",
+          "description": "Optional UID of the partner who redeemed this invite."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "deskId",
+        "creatorUid",
+        "expiresAtMillis",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile, preferences, privacy settings, and private bound contacts."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/StudyTask" },
+      "description": "Owner-only private study tasks."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StudySession" },
+      "description": "Owner-only immutable focus session logs."
+    },
+    "/desks/{deskId}": {
+      "schema": { "$ref": "#/entities/Desk" },
+      "description": "Dual-person shared study Desk (max 2 members)."
+    },
+    "/desks/{deskId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/DeskMember" },
+      "description": "Privacy-sanitized real-time presence and daily progress of each Desk member."
+    },
+    "/desks/{deskId}/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/DeskActivity" },
+      "description": "Privacy-sanitized Desk activity feed with emoji reactions."
+    },
+    "/desk_invites/{codeHash}": {
+      "schema": { "$ref": "#/entities/DeskInvite" },
+      "description": "Hashed invite records (SHA-256 hex doc ID, non-enumerable)."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Work Together",
+  "description": "A dual-person study check-in, focus timer, and shared Desk app for studying together in real time.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
